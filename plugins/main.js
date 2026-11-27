@@ -495,7 +495,11 @@ function pump() {
     saveQueue(q);
     var item = null;
     try {
-      item = inspect(id, false);
+      // 調べた結果（before）の無い記録は、ffprobe に失敗したときのもの（T308）。ファイルが変わっていなくても調べ直す
+      // （細切れの mp4 は HDD で開くのに 10 秒以上かかり、ほかの読み書きと重なると上限の時間を超えることがある）。
+      // 探すときは調べ直さない（壊れて開けない動画を、探すたびに上限の時間まで待つことになる）
+      var prev = loadItem(id);
+      item = inspect(id, !!prev && !prev.before);
     } catch (e) {
       var failed = loadItem(id);
       if (failed) setState(failed, 'failed', { error: String(e && e.message || e) });
@@ -509,19 +513,22 @@ function pump() {
   updateNotify();
 }
 
+// 始められなかったら「失敗」にして false を返す（例外を pump の外へ出さない。T308: 出すと、待ちの列から外したあとで止まり、
+// 状態は「待ち」のまま・列の後ろの動画も始まらなかった）
 function start(item) {
-  // 待っている間に設定が変わっていることがあるので、始めるときの設定で決め直す
-  var cfg = encodeConfig();
-  item.plan = plan(item.before, cfg, item.fragmented === true);
-  var encoder = item.plan.video === 'encode' ? chooseEncoder() : null;
-  if (item.plan.video === 'encode' && !encoder) {
-    setState(item, 'failed', { error: t('videoConvert.error.noEncoder') });
-    return false;
-  }
-  var dir = app.thumb.getFrameDir(item.id).path;
-  var out = dir + '\\' + OUT_NAME;
-  var args = buildArgs(item.path, out, item.before, item.plan, encoder, cfg);
   try {
+    if (!item.before) throw new Error(t('videoConvert.error.probe'));
+    // 待っている間に設定が変わっていることがあるので、始めるときの設定で決め直す
+    var cfg = encodeConfig();
+    item.plan = plan(item.before, cfg, item.fragmented === true);
+    var encoder = item.plan.video === 'encode' ? chooseEncoder() : null;
+    if (item.plan.video === 'encode' && !encoder) {
+      setState(item, 'failed', { error: t('videoConvert.error.noEncoder') });
+      return false;
+    }
+    var dir = app.thumb.getFrameDir(item.id).path;
+    var out = dir + '\\' + OUT_NAME;
+    var args = buildArgs(item.path, out, item.before, item.plan, encoder, cfg);
     var r = app.ffmpeg.start(args, { durationMs: item.before.durationMs, meta: { mediaId: item.id } });
     running = { mediaId: item.id, jobId: r.jobId };
     setState(item, 'converting', { error: null, progress: 0, encoder: encoder });
@@ -1172,16 +1179,21 @@ app.hooks.register('app-started', function () {
     mediaType: 'video',
     sortOrder: 60,
   });
-  // 前の起動で変換の途中だったもの: ffmpeg はアプリを閉じたときに止めているので、書きかけを捨てて待ちの列に戻す
+  // 前の起動で変換の途中だったもの: ffmpeg はアプリを閉じたときに止めているので、書きかけを捨てて待ちの列に戻す。
+  // 「待ち」なのに列に無いもの（T308 より前の版が、始めるところの例外で列から外したまま残したもの）も列に戻す
   listIds().forEach(function (id) {
     var item = loadItem(id);
-    if (item && item.state === 'converting') {
+    if (!item) return;
+    var q = queue();
+    if (item.state === 'converting') {
       app.thumb.removeFile(id, OUT_NAME);
-      var q = queue();
       if (q.indexOf(id) < 0) { q.unshift(id); saveQueue(q); }
       item.state = 'queued';
       item.progress = null;
       saveItem(item);
+    } else if (item.state === 'queued' && q.indexOf(id) < 0) {
+      q.push(id);
+      saveQueue(q);
     }
   });
   pump();
