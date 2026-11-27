@@ -238,5 +238,7 @@
   "videoConvert.detail.reveal.hint": "Click to open in Explorer",
   "videoConvert.detail.copied": "Copied",
   "videoConvert.detail.copyFailed": "Could not copy the name ({error})",
-  "videoConvert.detail.revealFailed": "Could not open in Explorer ({error})"
+  "videoConvert.detail.revealFailed": "Could not open in Explorer ({error})",
+  "videoConvert.format.fragmented": "MP4 (fragmented)",
+  "videoConvert.note.fragmented": "This MP4 is split into many small data boxes (slow to open, and other devices may freeze). It is rebuilt without re-encoding; video and audio stay as they are"
 }

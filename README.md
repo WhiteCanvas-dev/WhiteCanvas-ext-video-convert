@@ -9,6 +9,7 @@ The MP4 is made in this extension's cache first. The original file does not chan
 ## What it does
 
 - Finds the videos in your library that cannot be played and lists them
+- Also finds MP4 files split into many small data boxes (fragmented MP4). They may still play in the app but are slow to open, and other devices (phones and so on) may freeze. They are also found when imported
 - Shows what is inside before and after the conversion (container, video, audio, subtitles) side by side
 - Plays the converted file on the page so you can check it
 - Checks each converted file roughly and automatically, and marks odd ones (frames out of order, audio and video lengths that differ, a picture far from the original) as "Needs a look"
@@ -19,7 +20,7 @@ The MP4 is made in this extension's cache first. The original file does not chan
 ## How to use
 
 1. Press "Convert to MP4" in the icon panel to open the page.
-2. Press "Find videos that cannot be played". Every video that is not in a combination that always plays (MP4 / MOV / WebM × H.264 / VP8 / VP9 / AV1 × AAC / MP3 / Opus / Vorbis / FLAC) is listed. Filter them by Format and State.
+2. Press "Find videos that cannot be played". Every video that is not in a combination that always plays (MP4 / MOV / WebM × H.264 / VP8 / VP9 / AV1 × AAC / MP3 / Opus / Vorbis / FLAC) is listed, along with fragmented MP4 files (Format "MP4 (fragmented)"). Filter them by Format and State.
 3. Check the videos to convert (click anywhere on a row to check or uncheck it; click a row and then Shift-click another to check every row in between; Details on the row shows its tags, location, rating and the contents before and after the conversion below it; click the name there to copy it, or the location to open it in Explorer) and press Convert at the top. They are converted one at a time. The progress is shown on the row and in the notification center.
 4. When one is done, press Check on the row to play it (the volume follows the viewer settings; click the video to pause, double-click for full screen, scroll the wheel to change the volume). Press Discard to throw the conversion away.
 5. If it looks right, press Replace. After you confirm, the original goes to the trash and the MP4 is put in the same folder.
@@ -54,6 +55,7 @@ The quality presets use these values for each encoder.
 | High | 23 | 22 | 75 |
 | Standard (smaller) | 28 | 26 | 60 |
 
+- Fragmented MP4: video and audio stay as they are and only the container is rebuilt (quick, and the quality does not change; the maximum resolution setting does not shrink it either).
 - Video: H.264 (8-bit) is kept as it is. Anything else is encoded again. H.264 with B-frames in AVI is also encoded again (copying it as is can put the frames out of order, so it stutters in a browser or in the app).
 - When a conversion finishes, a few short parts are checked automatically (frame order, audio and video lengths, and a picture comparison with the original). A file whose length differs from the original is kept too and marked "⚠ Needs a look" instead of failing (often the original is damaged partway or records a wrong length). If something looks wrong, the list shows "⚠ Needs a look". It is only a rough check, so play it with Preview before replacing (you can still replace it).
 - Audio: AAC and MP3 are kept. Anything else becomes AAC.

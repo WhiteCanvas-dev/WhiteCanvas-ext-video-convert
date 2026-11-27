@@ -32,6 +32,15 @@ var TEXT_SUBTITLES = ['subrip', 'srt', 'ass', 'ssa', 'webvtt', 'mov_text', 'text
 var AUTO_EXTS = ['avi', 'flv', 'f4v', 'wmv', 'asf', 'ts', 'mts', 'm2ts', 'tp', 'mkv', 'mpg', 'mpeg', 'vob', 'rm', 'rmvb',
   '3gp', '3g2', 'divx', 'xvid', 'ogv', 'mp4', 'm4v', 'mov'];
 
+// 細切れの mp4（T306）: 中身の箱（mdat）が数千個に分かれた mp4。アプリの中ではまだ再生できるが、ffmpeg で開くたびにすべての箱の
+// 見出しを読むので HDD では 1 回 7〜15 秒かかり（T254）、ほかの機器（Remote Viewer のスマホなど）では固まる。
+// ふつうの mp4 の mdat は 1〜2 個なので、FRAG_MDAT_MIN 個に届いたら細切れとみなす（数えるのもそこで止める。細切れのファイルでも、
+// 先頭の数十の箱を読むだけで済む）。直し方は、再エンコードせずに入れ物だけ作り直す（映像・音声はそのまま。+faststart で目次も先頭に）
+var FRAG_EXTS = ['mp4', 'm4v', 'mov'];
+var FRAG_MDAT_MIN = 16;
+// 箱を読む回数の上限（壊れたファイルで回り続けないように）
+var FRAG_MAX_BOXES = 100000;
+
 // 試す順のエンコーダー（GPU の物 → Windows の物）。h264_mf は GPU があればその H.264 の部品を使う（hw）
 var ENCODERS = ['h264_nvenc', 'h264_amf', 'h264_mf_hw', 'h264_mf'];
 
@@ -96,6 +105,61 @@ function playableFromDb(filename, info) {
   // H.264 の 10 ビット（再生できない）はここでは見分けられないが、まれなので再生できるとみなす
   // （調べ直すと、ライブラリのほとんどの動画を ffprobe で開くことになり、HDD では何十分もかかる）
   return true;
+}
+
+// ── 細切れの mp4（T306）──────────────────────────────────────────
+function fragKey(id) { return 'frag:' + id; }
+
+function hexAscii(hex) {
+  var s = '';
+  for (var i = 0; i < hex.length; i += 2) s += String.fromCharCode(parseInt(hex.substr(i, 2), 16));
+  return s;
+}
+
+// いちばん外側の箱を先頭から順に見て、mdat の数を数える（FRAG_MDAT_MIN に届いたら止める）。
+// 読むのは各箱の見出し（16 バイト）だけ。本体の汎用の口 app.media.readBytes を使う
+function countMdat(id) {
+  var pos = 0;
+  var size = null;
+  var mdat = 0;
+  for (var n = 0; n < FRAG_MAX_BOXES; n++) {
+    var r = app.media.readBytes(id, pos, 16, { encoding: 'hex' });
+    if (size === null) size = r.size;
+    if (r.read < 8) break;
+    var len = parseInt(r.data.slice(0, 8), 16);
+    var type = hexAscii(r.data.slice(8, 16));
+    var hdr = 8;
+    if (len === 1) {
+      // 大きさが 64 ビットの箱（4GB を超える mdat など）
+      if (r.read < 16) break;
+      len = parseInt(r.data.slice(16, 32), 16);
+      hdr = 16;
+    } else if (len === 0) {
+      len = size - pos; // ファイルの終わりまで
+    }
+    if (!(len >= hdr)) break; // 壊れた箱
+    if (type === 'mdat' && ++mdat >= FRAG_MDAT_MIN) return mdat;
+    pos += len;
+    if (pos >= size) break;
+  }
+  return mdat;
+}
+
+// 細切れか。調べた結果はメディアごとに覚え（ファイルの大きさと更新日時で）、ファイルが変わるまで数え直さない
+function isFragmented(id, m) {
+  var sig = fileSig(m);
+  var cached = load(fragKey(id), null);
+  if (cached && cached.sig === sig) return cached.frag === true;
+  var frag = countMdat(id) >= FRAG_MDAT_MIN;
+  save(fragKey(id), { sig: sig, frag: frag });
+  return frag;
+}
+
+// 調べたことがない・ファイルが変わった・細切れだったもの（探すときに調べ直す対象）
+function fragUnknownOrBad(m) {
+  if (FRAG_EXTS.indexOf(extOf(m.filename)) < 0) return false;
+  var cached = load(fragKey(m.media_id), null);
+  return !cached || cached.sig !== fileSig(m) || cached.frag === true;
 }
 
 function ffprobe(path) {
@@ -167,15 +231,17 @@ function aviReorderRisk(sum) {
   return sum.container === 'avi' && !!sum.video && sum.video.codec === 'h264' && !(sum.video.bFrames === 0);
 }
 
-function plan(sum, cfg) {
+// remux: 細切れの mp4（T306）。入れ物だけ作り直すので、最大の解像度で縮めない（映像はそのまま）
+function plan(sum, cfg, remux) {
   var notes = [];
+  if (remux) notes.push('fragmented');
   var video = 'none';
   var width = 0;
   var height = 0;
   if (sum.video) {
     width = sum.video.width;
     height = sum.video.height;
-    var shrink = cfg.maxHeight > 0 && height > cfg.maxHeight;
+    var shrink = !remux && cfg.maxHeight > 0 && height > cfg.maxHeight;
     if (shrink) {
       // 縦横比を保って縮める（4:2:0 なので偶数にそろえる。ffmpeg に渡すフィルターと同じ計算）
       width = Math.floor(width * cfg.maxHeight / height / 2) * 2;
@@ -334,11 +400,26 @@ function inspect(id, force) {
   var prev = loadItem(id);
   var sig = fileSig(m);
   if (prev && prev.sig === sig && !force) return prev;
-  var path = app.media.getFilePath(id).path;
-  var sum = summarize(ffprobe(path), m.filename);
-  if (isPlayable(sum, m.filename)) {
+  var canFrag = FRAG_EXTS.indexOf(extOf(m.filename)) >= 0;
+  // 取り込みの情報で再生できると分かっている mp4 は、細切れかだけを見る（細切れでなければ ffprobe を呼ばずに終える。
+  // 細切れの mp4 は ffprobe で開くのも遅い）
+  var info = null;
+  try { info = app.media.playbackInfo(id); } catch (e) { info = null; }
+  if (canFrag && playableFromDb(m.filename, info) === true && !isFragmented(id, m)) {
     if (prev) app.storage.remove(itemKey(id));
     return null;
+  }
+  var path = app.media.getFilePath(id).path;
+  var sum = summarize(ffprobe(path), m.filename);
+  var fragmented = false;
+  if (isPlayable(sum, m.filename)) {
+    fragmented = canFrag && isFragmented(id, m);
+    if (!fragmented) {
+      if (prev) app.storage.remove(itemKey(id));
+      return null;
+    }
+    // 絞り込み・表示の形式は「MP4（細切れ）」にする（ふつうの MP4 と見分けられるように）
+    sum.containerLabel = t('videoConvert.format.fragmented');
   }
   // ファイルが変わったら、前に作った変換は使えない
   if (prev && prev.sig !== sig) app.thumb.removeFile(id, OUT_NAME);
@@ -349,7 +430,8 @@ function inspect(id, force) {
     size: m.file_size || 0,
     sig: sig,
     before: sum,
-    plan: plan(sum, encodeConfig()),
+    fragmented: fragmented,
+    plan: plan(sum, encodeConfig(), fragmented),
     state: 'candidate',
     error: null,
     progress: null,
@@ -430,7 +512,7 @@ function pump() {
 function start(item) {
   // 待っている間に設定が変わっていることがあるので、始めるときの設定で決め直す
   var cfg = encodeConfig();
-  item.plan = plan(item.before, cfg);
+  item.plan = plan(item.before, cfg, item.fragmented === true);
   var encoder = item.plan.video === 'encode' ? chooseEncoder() : null;
   if (item.plan.video === 'encode' && !encoder) {
     setState(item, 'failed', { error: t('videoConvert.error.noEncoder') });
@@ -868,7 +950,7 @@ app.ext.provide('videoConvert.scan', function (params) {
     if (Object.prototype.hasOwnProperty.call(ex, m.media_id)) return;
     var info = null;
     try { info = app.media.playbackInfo(m.media_id); } catch (e) { info = null; }
-    if (playableFromDb(m.filename, info) !== true) ids.push(m.media_id);
+    if (playableFromDb(m.filename, info) !== true || fragUnknownOrBad(m)) ids.push(m.media_id);
   });
   return { total: (r && r.total) || 0, next: offset + items.length, ids: ids };
 });
@@ -913,7 +995,7 @@ app.ext.provide('videoConvert.list', function () {
     // 以前の版（T301 より前）が残した「置き換え済み」は、もう要らないので消す
     if (item.state === 'replaced') { app.storage.remove(itemKey(id)); return; }
     if (hiddenItem(item)) return;
-    if (item.before && (item.state === 'candidate' || item.state === 'queued' || item.state === 'failed')) item.plan = plan(item.before, cfg);
+    if (item.before && (item.state === 'candidate' || item.state === 'queued' || item.state === 'failed')) item.plan = plan(item.before, cfg, item.fragmented === true);
     keep.push(id);
     rows.push(item);
   });
@@ -1119,7 +1201,12 @@ app.hooks.register('video-convert:enqueue-batch', function (p) { return menuEnqu
 
 // 取り込みのときの自動の変換（設定。既定はオフ）。ここでは列に積むだけ（調べるのは順番が来てから）
 app.hooks.register('media-indexed', function (p) {
-  if (!p || p.mediaType !== 'video' || setting('auto_convert', false) !== true) return;
+  if (!p || p.mediaType !== 'video') return;
+  if (setting('auto_convert', false) !== true) {
+    // 自動の変換がオフでも、細切れの mp4（T306）は取り込んだときに見つけて一覧に入れておく（クリックするまで気づけないので）
+    detectFragmentedOnImport(p.mediaId);
+    return;
+  }
   var m = app.media.get(p.mediaId);
   if (!m || AUTO_EXTS.indexOf(extOf(m.filename)) < 0) return;
   if (isExcluded(p.mediaId)) return;
@@ -1128,6 +1215,23 @@ app.hooks.register('media-indexed', function (p) {
   if (item && (item.state === 'replaced' || item.state === 'savedAs' || (item.state === 'converted' && item.sig === fileSig(m)))) return;
   enqueue([p.mediaId]);
 });
+
+function detectFragmentedOnImport(id) {
+  var m = app.media.get(id);
+  if (!m || FRAG_EXTS.indexOf(extOf(m.filename)) < 0 || isExcluded(id)) return;
+  var item = loadItem(id);
+  if (item && (item.state === 'replaced' || item.state === 'savedAs' || item.sig === fileSig(m))) return;
+  try {
+    if (!isFragmented(id, m)) return;
+    var found = inspect(id, true);
+    if (found && !hiddenItem(found)) {
+      addToList([id]);
+      notifyPage('item', found);
+    }
+  } catch (e) {
+    console.error('[video-convert] 細切れの mp4 を調べられませんでした: ' + (e && e.message || e));
+  }
+}
 
 app.settings.onChange(function () {
   notifyPage('settings', { encoder: setting('encoder', 'auto'), quality: setting('quality', 'best') });

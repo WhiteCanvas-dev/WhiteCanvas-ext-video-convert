@@ -238,5 +238,7 @@
   "videoConvert.detail.reveal.hint": "押すとエクスプローラーで開く",
   "videoConvert.detail.copied": "コピーしました",
   "videoConvert.detail.copyFailed": "名前をコピーできませんでした（{error}）",
-  "videoConvert.detail.revealFailed": "エクスプローラーで開けませんでした（{error}）"
+  "videoConvert.detail.revealFailed": "エクスプローラーで開けませんでした（{error}）",
+  "videoConvert.format.fragmented": "MP4（細切れ）",
+  "videoConvert.note.fragmented": "中身の箱が細かく分かれた MP4 です（開くのが遅く、ほかの機器では固まることがあります）。映像・音声はそのままで、入れ物だけ作り直します"
 }
