@@ -74,12 +74,13 @@
       <div class="vc-status">
         <span id="vc-status-text"></span>
       </div>
+      <!-- 確認は上のバーの中に置く（バーは固定なので、一覧を下へスクロールしていても見える） -->
+      <div class="vc-confirm" id="vc-confirm" role="alertdialog" hidden>
+        <span id="vc-confirm-text"></span>
+        <button type="button" class="vc-btn vc-btn--danger" id="vc-confirm-ok" data-i18n="videoConvert.confirm.ok"></button>
+        <button type="button" class="vc-btn" id="vc-confirm-cancel" data-i18n="videoConvert.confirm.cancel"></button>
+      </div>
     </header>
-    <div class="vc-confirm" id="vc-confirm" role="alertdialog" hidden>
-      <span id="vc-confirm-text"></span>
-      <button type="button" class="vc-btn vc-btn--danger" id="vc-confirm-ok" data-i18n="videoConvert.confirm.ok"></button>
-      <button type="button" class="vc-btn" id="vc-confirm-cancel" data-i18n="videoConvert.confirm.cancel"></button>
-    </div>
     <div class="vc-loading" id="vc-loading" role="status" aria-live="polite" hidden>
       <p id="vc-loading-text"></p>
       <div class="vc-bar"><div class="vc-bar__fill" id="vc-loading-bar"></div></div>
