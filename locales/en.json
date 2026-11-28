@@ -69,6 +69,7 @@
   "videoConvert.notify.title": "Convert to MP4",
   "videoConvert.notify.converting": "Converting {name} ({pct}%). {waiting} more waiting",
   "videoConvert.notify.queued": "Added {count} video(s) to the conversion queue",
+  "videoConvert.notify.notNeeded": "{count} video(s) don't need converting (not added to the queue)",
   "videoConvert.notify.doneTitle": "Finished converting to MP4",
   "videoConvert.notify.doneBody": "Check the results on the Convert to MP4 page, then replace the originals",
   "videoConvert.notify.replacedTitle": "Replaced with MP4",
@@ -240,5 +241,7 @@
   "videoConvert.detail.copyFailed": "Could not copy the name ({error})",
   "videoConvert.detail.revealFailed": "Could not open in Explorer ({error})",
   "videoConvert.format.fragmented": "MP4 (fragmented)",
-  "videoConvert.note.fragmented": "This MP4 is split into many small data boxes (slow to open, and other devices may freeze). It is rebuilt without re-encoding; video and audio stay as they are"
+  "videoConvert.note.fragmented": "This MP4 is split into many small data boxes (slow to open, and other devices may freeze). It is rebuilt without re-encoding; video and audio stay as they are",
+  "videoConvert.format.wrongExt": "MP4 (named .{ext})",
+  "videoConvert.note.wrongExt": "This is an MP4 with the wrong file extension (devices and apps that go by the name can't open it). It is rebuilt without re-encoding and renamed to .mp4; video and audio stay as they are"
 }

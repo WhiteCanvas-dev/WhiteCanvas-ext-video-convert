@@ -69,6 +69,7 @@
   "videoConvert.notify.title": "MP4 に変換",
   "videoConvert.notify.converting": "{name} を変換しています（{pct}%）。あと {waiting} 件待っています",
   "videoConvert.notify.queued": "{count} 件を変換の待ちに入れました",
+  "videoConvert.notify.notNeeded": "{count} 件は変換の要らない形式でした（待ちに入れていません）",
   "videoConvert.notify.doneTitle": "MP4 への変換が終わりました",
   "videoConvert.notify.doneBody": "「MP4 に変換」の画面で確かめてから、置き換えてください",
   "videoConvert.notify.replacedTitle": "MP4 に置き換えました",
@@ -240,5 +241,7 @@
   "videoConvert.detail.copyFailed": "名前をコピーできませんでした（{error}）",
   "videoConvert.detail.revealFailed": "エクスプローラーで開けませんでした（{error}）",
   "videoConvert.format.fragmented": "MP4（細切れ）",
-  "videoConvert.note.fragmented": "中身の箱が細かく分かれた MP4 です（開くのが遅く、ほかの機器では固まることがあります）。映像・音声はそのままで、入れ物だけ作り直します"
+  "videoConvert.note.fragmented": "中身の箱が細かく分かれた MP4 です（開くのが遅く、ほかの機器では固まることがあります）。映像・音声はそのままで、入れ物だけ作り直します",
+  "videoConvert.format.wrongExt": "MP4（拡張子が .{ext}）",
+  "videoConvert.note.wrongExt": "中身は MP4 ですが、拡張子が違います（名前で形式を決める機器やアプリでは開けません）。映像・音声はそのままで、入れ物だけ作り直して .mp4 にします"
 }

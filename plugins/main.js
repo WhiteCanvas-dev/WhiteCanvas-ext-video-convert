@@ -210,6 +210,23 @@ function containerLabel(fmt, filename) {
   return map[fmt] || fmt.toUpperCase();
 }
 
+// 拡張子と中身が食い違う MP4（T312）: 中身は MP4 / MOV なのに、拡張子が .avi などのもの。再生できる組でも、
+// 名前で形式を決める機器・アプリでは開けないので、入れ物だけ作り直して .mp4 にする（置き換えると名前の拡張子も .mp4 になる）
+function isWrongExt(sum, filename) {
+  return sum.container === 'mov' && FRAG_EXTS.indexOf(extOf(filename)) < 0;
+}
+
+function remuxNoteOf(fragmented, wrongExt) {
+  return fragmented ? 'fragmented' : wrongExt ? 'wrongExt' : null;
+}
+
+// 記録から変換のしかたを決め直す
+function planOf(item, cfg) {
+  var fragmented = item.fragmented === true;
+  var wrongExt = item.wrongExt === true;
+  return plan(item.before, cfg, fragmented || wrongExt, remuxNoteOf(fragmented, wrongExt));
+}
+
 function h264Playable(v) {
   return v && v.codec === 'h264' && (v.pixFmt === 'yuv420p' || v.pixFmt === 'yuvj420p' || v.pixFmt === '');
 }
@@ -231,10 +248,11 @@ function aviReorderRisk(sum) {
   return sum.container === 'avi' && !!sum.video && sum.video.codec === 'h264' && !(sum.video.bFrames === 0);
 }
 
-// remux: 細切れの mp4（T306）。入れ物だけ作り直すので、最大の解像度で縮めない（映像はそのまま）
-function plan(sum, cfg, remux) {
+// remux: 細切れの mp4（T306）・拡張子と中身が食い違う MP4（T312）。入れ物だけ作り直すので、最大の解像度で縮めない（映像はそのまま）
+// remuxNote: 注記の種類（'fragmented' / 'wrongExt'）
+function plan(sum, cfg, remux, remuxNote) {
   var notes = [];
-  if (remux) notes.push('fragmented');
+  if (remux) notes.push(remuxNote || 'fragmented');
   var video = 'none';
   var width = 0;
   var height = 0;
@@ -412,14 +430,18 @@ function inspect(id, force) {
   var path = app.media.getFilePath(id).path;
   var sum = summarize(ffprobe(path), m.filename);
   var fragmented = false;
+  var wrongExt = false;
   if (isPlayable(sum, m.filename)) {
     fragmented = canFrag && isFragmented(id, m);
-    if (!fragmented) {
+    wrongExt = isWrongExt(sum, m.filename);
+    if (!fragmented && !wrongExt) {
       if (prev) app.storage.remove(itemKey(id));
       return null;
     }
-    // 絞り込み・表示の形式は「MP4（細切れ）」にする（ふつうの MP4 と見分けられるように）
-    sum.containerLabel = t('videoConvert.format.fragmented');
+    // 絞り込み・表示の形式は「MP4（細切れ）」「MP4（拡張子が .avi）」にする（ふつうの MP4 と見分けられるように）
+    sum.containerLabel = fragmented
+      ? t('videoConvert.format.fragmented')
+      : t('videoConvert.format.wrongExt', { ext: extOf(m.filename) || '?' });
   }
   // ファイルが変わったら、前に作った変換は使えない
   if (prev && prev.sig !== sig) app.thumb.removeFile(id, OUT_NAME);
@@ -431,7 +453,8 @@ function inspect(id, force) {
     sig: sig,
     before: sum,
     fragmented: fragmented,
-    plan: plan(sum, encodeConfig(), fragmented),
+    wrongExt: wrongExt,
+    plan: plan(sum, encodeConfig(), fragmented || wrongExt, remuxNoteOf(fragmented, wrongExt)),
     state: 'candidate',
     error: null,
     progress: null,
@@ -505,7 +528,7 @@ function pump() {
       if (failed) setState(failed, 'failed', { error: String(e && e.message || e) });
       continue;
     }
-    if (!item) continue; // 再生できるので変換しない
+    if (!item) { noteMenuNotNeeded(id); continue; } // 再生できるので変換しない
     addToList([id]);
     if (item.state === 'converted' || item.state === 'replaced' || item.state === 'savedAs') continue;
     if (start(item)) return;
@@ -520,7 +543,7 @@ function start(item) {
     if (!item.before) throw new Error(t('videoConvert.error.probe'));
     // 待っている間に設定が変わっていることがあるので、始めるときの設定で決め直す
     var cfg = encodeConfig();
-    item.plan = plan(item.before, cfg, item.fragmented === true);
+    item.plan = planOf(item, cfg);
     var encoder = item.plan.video === 'encode' ? chooseEncoder() : null;
     if (item.plan.video === 'encode' && !encoder) {
       setState(item, 'failed', { error: t('videoConvert.error.noEncoder') });
@@ -957,7 +980,9 @@ app.ext.provide('videoConvert.scan', function (params) {
     if (Object.prototype.hasOwnProperty.call(ex, m.media_id)) return;
     var info = null;
     try { info = app.media.playbackInfo(m.media_id); } catch (e) { info = null; }
-    if (playableFromDb(m.filename, info) !== true || fragUnknownOrBad(m)) ids.push(m.media_id);
+    // 中身が MP4 で拡張子が .avi などのもの（T312）は、取り込みの情報では再生できると出るが、調べに回す
+    var wrongExtDb = info && String(info.actualFormat || '') === 'mov' && FRAG_EXTS.indexOf(extOf(m.filename)) < 0;
+    if (playableFromDb(m.filename, info) !== true || fragUnknownOrBad(m) || wrongExtDb) ids.push(m.media_id);
   });
   return { total: (r && r.total) || 0, next: offset + items.length, ids: ids };
 });
@@ -1002,7 +1027,7 @@ app.ext.provide('videoConvert.list', function () {
     // 以前の版（T301 より前）が残した「置き換え済み」は、もう要らないので消す
     if (item.state === 'replaced') { app.storage.remove(itemKey(id)); return; }
     if (hiddenItem(item)) return;
-    if (item.before && (item.state === 'candidate' || item.state === 'queued' || item.state === 'failed')) item.plan = plan(item.before, cfg, item.fragmented === true);
+    if (item.before && (item.state === 'candidate' || item.state === 'queued' || item.state === 'failed')) item.plan = planOf(item, cfg);
     keep.push(id);
     rows.push(item);
   });
@@ -1199,11 +1224,30 @@ app.hooks.register('app-started', function () {
   pump();
 });
 
+// 右クリックで送ったもののうち、調べたら変換の要らなかったもの（T312）。以前は何も言わずに列から外していて、
+// 送ったのに何も起きないように見えた。まとめて 1 つの通知にする（起動し直したら数え直す。覚えておくほどのものではない）
+var menuPending = {};
+var menuNotNeeded = 0;
+
+function noteMenuNotNeeded(id) {
+  if (!menuPending[id]) return;
+  delete menuPending[id];
+  menuNotNeeded++;
+  app.notify.post({
+    id: 'not-needed',
+    type: 'info',
+    title: t('videoConvert.notify.title'),
+    body: t('videoConvert.notify.notNeeded', { count: menuNotNeeded }),
+  });
+}
+
 function menuEnqueue(ids) {
   var ex = excluded();
   var changed = false;
   ids.forEach(function (id) { if (ex[id]) { delete ex[id]; changed = true; } });
   if (changed) saveExcluded(ex);
+  if (Object.keys(menuPending).length === 0) menuNotNeeded = 0;
+  ids.forEach(function (id) { menuPending[id] = true; });
   var added = enqueue(ids);
   app.notify.post({ type: 'info', title: t('videoConvert.notify.title'), body: t('videoConvert.notify.queued', { count: added }) });
   return { ok: true };
