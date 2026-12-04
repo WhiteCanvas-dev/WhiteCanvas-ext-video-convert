@@ -1,6 +1,6 @@
 {
   "videoConvert.manifest.name": "Video Converter",
-  "videoConvert.manifest.description": "Finds videos that cannot be played in the app (AVI, FLV, WMV, MP4 files that are MPEG-TS inside, and so on) and converts them to H.264 + AAC MP4. The MP4 is made in the cache first; you check it on its own page and then replace the original file (the original goes to the trash; tags, ratings and the rest stay with the MP4).",
+  "videoConvert.manifest.description": "Finds videos that cannot be played in the app (AVI, FLV, WMV, and so on) and converts them to MP4. Check the result, then replace the original.",
   "videoConvert.nav.tooltip": "Convert to MP4",
   "videoConvert.menu.convert": "Convert to MP4",
   "videoConvert.title": "Convert to MP4",
