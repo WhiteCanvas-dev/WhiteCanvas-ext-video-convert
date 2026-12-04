@@ -4,6 +4,8 @@
 
 Finds videos that cannot be played in the app (AVI, FLV, WMV, MP4 files that are MPEG-TS inside, and so on) and converts them to MP4 (H.264 + AAC), which plays everywhere.
 
+![The Convert to MP4 tab, with the conversion settings on the left and the list of candidates on the right](docs/screenshot.webp)
+
 The MP4 is made in this extension's cache first. The original file does not change until you check the MP4 on its page and press Replace.
 
 ## What it does
